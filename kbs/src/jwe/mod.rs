@@ -4,6 +4,8 @@
 
 #[cfg(feature = "pqc-experimental")]
 pub mod akp;
+#[cfg(feature = "pqc-experimental")]
+pub mod hpke_ke;
 
 use core::{clone::Clone, convert::TryInto};
 
@@ -298,6 +300,8 @@ pub fn jwe(tee_pub_key: TeePubKey, payload_data: Vec<u8>) -> Result<Response> {
         } => match &alg[..] {
             #[cfg(feature = "pqc-experimental")]
             akp::ML_KEM_768_A192KW_ALGORITHM => akp::ml_kem_768_a192kw(&_public_key, payload_data),
+            #[cfg(feature = "pqc-experimental")]
+            hpke_ke::HPKE_10_KE_ALGORITHM => hpke_ke::hpke_10_ke(&_public_key, payload_data),
             others => {
                 bail!("pqc-experimental feature not enabled or algorithm {others} is not supported")
             }

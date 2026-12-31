@@ -58,8 +58,8 @@ aws = ["aws-config", "aws-sdk-secretsmanager"]
 # Experimental Post-Quantum Cryptography support for the resource-response
 # JWE path. Implements draft-ietf-jose-pqc-kem-05 (ML-KEM-768+A192KW). The
 # IETF draft is not finalized and the wire format may change; do not enable
-# in production.
-pqc-experimental = ["dep:ml-kem", "dep:sha3-kmac"]
+# in production. `HPKE-10-KE` follows draft-ietf-jose-hpke-pq-pqt-02.
+pqc-experimental = ["dep:hpke", "dep:ml-kem", "dep:sha3-kmac"]
 
 # Use GCP Secret Manager as KBS resource backend
 gcp = ["google-cloud-secretmanager-v1"]
@@ -132,6 +132,13 @@ uuid = { workspace = true, features = ["serde"] }
 openssl.workspace = true
 az-cvm-vtpm = { version = "0.8.0", default-features = false, optional = true }
 vaultrs = { version = "0.8.0", optional = true }
+hpke = { version = "0.15.3", optional = true, default-features = false, features = [
+    "aes",
+    "alloc",
+    "getrandom",
+    "mlkem",
+    "nistp",
+] }
 ml-kem = { version = "0.3.2", features = ["getrandom"], optional = true }
 sha3-kmac = { version = "0.3.0", optional = true }
 aws-config = { version = "1", features = [
