@@ -9,6 +9,9 @@ pub mod hpke_ke;
 
 use core::{clone::Clone, convert::TryInto};
 
+#[cfg(feature = "pqc-experimental")]
+use ::hpke::kem::{MlKem768P256, MlKem1024P384, XWing};
+
 use aes_gcm::{
     Aes256Gcm, KeyInit, Nonce,
     aead::{AeadInOut, Generate},
@@ -301,7 +304,17 @@ pub fn jwe(tee_pub_key: TeePubKey, payload_data: Vec<u8>) -> Result<Response> {
             #[cfg(feature = "pqc-experimental")]
             akp::ML_KEM_768_A192KW_ALGORITHM => akp::ml_kem_768_a192kw(&_public_key, payload_data),
             #[cfg(feature = "pqc-experimental")]
-            hpke_ke::HPKE_10_KE_ALGORITHM => hpke_ke::hpke_10_ke(&_public_key, payload_data),
+            hpke_ke::HPKE_8_KE_ALGORITHM => {
+                hpke_ke::encrypt::<MlKem768P256>(&alg, &_public_key, payload_data)
+            }
+            #[cfg(feature = "pqc-experimental")]
+            hpke_ke::HPKE_9_KE_ALGORITHM => {
+                hpke_ke::encrypt::<XWing>(&alg, &_public_key, payload_data)
+            }
+            #[cfg(feature = "pqc-experimental")]
+            hpke_ke::HPKE_10_KE_ALGORITHM => {
+                hpke_ke::encrypt::<MlKem1024P384>(&alg, &_public_key, payload_data)
+            }
             others => {
                 bail!("pqc-experimental feature not enabled or algorithm {others} is not supported")
             }
