@@ -39,6 +39,10 @@ pub enum Error {
         source: anyhow::Error,
     },
 
+    #[cfg(feature = "pqc-experimental")]
+    #[error("no listed TEE key algorithm is supported, only {supported}")]
+    NoCommonTeeKeyAlgorithm { supported: String },
+
     #[error("RCAR handshake Attest failed")]
     RcarAttestFailed {
         #[source]

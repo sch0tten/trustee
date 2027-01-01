@@ -31,6 +31,9 @@ use super::{
 
 const KBS_SESSION_STORAGE_NAMESPACE: &str = "kbs_protocol_session";
 
+#[cfg(feature = "pqc-experimental")]
+use super::{SELECTED_TEE_KEY_ALGORITHM_JSON_KEY, SUPPORTED_TEE_KEY_ALGORITHMS_JSON_KEY};
+
 static KBS_MAJOR_VERSION: u64 = 0;
 static KBS_MINOR_VERSION: u64 = 4;
 static KBS_PATCH_VERSION: u64 = 0;
@@ -158,6 +161,29 @@ fn resolve_policy_ids(
         .context("attestation-policy-selector is not configured")
 }
 
+/// Select the TEE key algorithm from the list a client optionally sent in an
+/// RCAR `Request`: the first one this KBS supports. `None` if it sent no list.
+#[cfg(feature = "pqc-experimental")]
+fn select_tee_key_algorithm(extra_params: &serde_json::Value) -> anyhow::Result<Option<&str>> {
+    use crate::jwe::TEE_KEY_ALGORITHMS;
+
+    let Some(offered) = extra_params.get(SUPPORTED_TEE_KEY_ALGORITHMS_JSON_KEY) else {
+        return Ok(None);
+    };
+    let selected = offered
+        .as_array()
+        .with_context(|| format!("{SUPPORTED_TEE_KEY_ALGORITHMS_JSON_KEY} is not an array"))?
+        .iter()
+        .filter_map(|name| name.as_str())
+        .find(|name| TEE_KEY_ALGORITHMS.contains(name));
+    if selected.is_none() {
+        bail!(Error::NoCommonTeeKeyAlgorithm {
+            supported: json!(TEE_KEY_ALGORITHMS).to_string(),
+        });
+    }
+    Ok(selected)
+}
+
 /// Attestation Service
 #[derive(Clone)]
 pub struct AttestationService {
@@ -264,9 +290,15 @@ impl AttestationService {
     }
 
     pub async fn auth(&self, request: &[u8]) -> Result<HttpResponse> {
-        self.__auth(request)
-            .await
-            .map_err(|e| Error::RcarAuthFailed { source: e })
+        self.__auth(request).await.map_err(|e| {
+            #[cfg(feature = "pqc-experimental")]
+            if let Some(Error::NoCommonTeeKeyAlgorithm { supported }) = e.downcast_ref() {
+                return Error::NoCommonTeeKeyAlgorithm {
+                    supported: supported.clone(),
+                };
+            }
+            Error::RcarAuthFailed { source: e }
+        })
     }
 
     async fn __auth(&self, request: &[u8]) -> anyhow::Result<HttpResponse> {
@@ -295,12 +327,23 @@ impl AttestationService {
             debug!("Selected attestation policies: {policy_ids:?}");
         }
 
-        let challenge = self
+        #[cfg_attr(not(feature = "pqc-experimental"), allow(unused_mut))]
+        let mut challenge = self
             .inner
             .generate_challenge(request.tee, request.extra_params.clone())
             .await
             .inspect_err(|_| AUTH_ERRORS.inc())
             .context("Attestation Service generate challenge failed")?;
+
+        #[cfg(feature = "pqc-experimental")]
+        if let Some(selected) =
+            select_tee_key_algorithm(&request.extra_params).inspect_err(|_| AUTH_ERRORS.inc())?
+        {
+            if !challenge.extra_params.is_object() {
+                challenge.extra_params = json!({});
+            }
+            challenge.extra_params[SELECTED_TEE_KEY_ALGORITHM_JSON_KEY] = json!(selected);
+        }
 
         let session = SessionStatus::auth(request, self.timeout, challenge);
 
@@ -569,6 +612,30 @@ mod tests {
         match expected {
             Some(policy_ids) => assert_eq!(resolved.unwrap(), policy_ids),
             None => assert!(resolved.is_err()),
+        }
+    }
+
+    #[cfg(feature = "pqc-experimental")]
+    #[rstest::rstest]
+    // No list: nothing is selected.
+    #[case(json!(""), Ok(None))]
+    #[case(json!({"supported-hash-algorithms": ["sha384"]}), Ok(None))]
+    // The client's order wins and unknown names are skipped.
+    #[case(json!({"supported-tee-key-algorithms": ["HPKE-10-KE", "ECDH-ES+A256KW-P256"]}), Ok(Some("HPKE-10-KE")))]
+    #[case(json!({"supported-tee-key-algorithms": ["RSA-OAEP-256", "HPKE-10-KE"]}), Ok(Some("RSA-OAEP-256")))]
+    #[case(json!({"supported-tee-key-algorithms": ["HPKE-99-KE", 7, "HPKE-8-KE"]}), Ok(Some("HPKE-8-KE")))]
+    // A list without a supported name is refused, not replaced by the default.
+    #[case(json!({"supported-tee-key-algorithms": ["HPKE-99-KE"]}), Err("supported, only ["))]
+    #[case(json!({"supported-tee-key-algorithms": []}), Err("supported, only ["))]
+    #[case(json!({"supported-tee-key-algorithms": "HPKE-10-KE"}), Err("is not an array"))]
+    fn test_select_tee_key_algorithm(
+        #[case] extra_params: serde_json::Value,
+        #[case] expected: std::result::Result<Option<&str>, &str>,
+    ) {
+        match (select_tee_key_algorithm(&extra_params), expected) {
+            (Ok(actual), Ok(expected)) => assert_eq!(actual, expected),
+            (Err(e), Err(text)) => assert!(e.to_string().contains(text), "{e}"),
+            (actual, _) => panic!("expected {expected:?}, got {actual:?}"),
         }
     }
 

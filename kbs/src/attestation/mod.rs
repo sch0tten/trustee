@@ -29,6 +29,14 @@ pub const SELECTED_HASH_ALGORITHM_JSON_KEY: &str = "selected-hash-algorithm";
 /// parameters of an RCAR `Request`
 pub const ATTESTATION_POLICY_SELECTOR_JSON_KEY: &str = "attestation-policy-selector";
 
+/// JSON key for the TEE key algorithms a client accepts, in order of preference
+#[cfg(feature = "pqc-experimental")]
+pub const SUPPORTED_TEE_KEY_ALGORITHMS_JSON_KEY: &str = "supported-tee-key-algorithms";
+
+/// JSON key for the TEE key algorithm selected from that list
+#[cfg(feature = "pqc-experimental")]
+pub const SELECTED_TEE_KEY_ALGORITHM_JSON_KEY: &str = "selected-tee-key-algorithm";
+
 /// Generate extra parameters for TEE hash algorithm negotiation.
 ///
 /// This function checks if the provided TEE parameters contain supported hash algorithms

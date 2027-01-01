@@ -126,8 +126,16 @@ impl ResponseError for Error {
 
         // The write macro here will only raise error when OOM of the string.
         write!(&mut detail, "{}", self).expect("Failed to write error");
+        let error_type = match self {
+            // Only a client that negotiates sees this one, and it has to recognise it.
+            #[cfg(all(feature = "as", feature = "pqc-experimental"))]
+            Error::AttestationError(
+                e @ crate::attestation::Error::NoCommonTeeKeyAlgorithm { .. },
+            ) => e.as_ref(),
+            _ => self.as_ref(),
+        };
         let info = ErrorInformation {
-            error_type: format!("{ERROR_TYPE_PREFIX}/{}", self.as_ref()),
+            error_type: format!("{ERROR_TYPE_PREFIX}/{error_type}"),
             detail,
         };
 

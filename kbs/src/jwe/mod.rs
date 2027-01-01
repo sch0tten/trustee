@@ -286,6 +286,18 @@ fn ecdh_es_a256kw_p521(x: String, y: String, mut payload_data: Vec<u8>) -> Resul
     })
 }
 
+/// The TEE key algorithms [`jwe`] supports, as the guest configuration names them.
+#[cfg(feature = "pqc-experimental")]
+pub const TEE_KEY_ALGORITHMS: [&str; 7] = [
+    "ECDH-ES+A256KW-P256",
+    "ECDH-ES+A256KW-P521",
+    RSA_OAEP256_ALGORITHM,
+    akp::ML_KEM_768_A192KW_ALGORITHM,
+    hpke_ke::HPKE_8_KE_ALGORITHM,
+    hpke_ke::HPKE_9_KE_ALGORITHM,
+    hpke_ke::HPKE_10_KE_ALGORITHM,
+];
+
 pub fn jwe(tee_pub_key: TeePubKey, payload_data: Vec<u8>) -> Result<Response> {
     match tee_pub_key {
         TeePubKey::RSA { alg, k_mod, k_exp } => match &alg[..] {
@@ -342,6 +354,36 @@ mod tests {
     };
 
     use super::jwe;
+
+    /// An empty key has to fail for being empty, not for its algorithm.
+    #[cfg(feature = "pqc-experimental")]
+    #[test]
+    fn every_negotiable_algorithm_is_supported() {
+        for name in super::TEE_KEY_ALGORITHMS {
+            let (alg, empty) = (name.to_string(), String::new());
+            let key = if let Some(curve) = name.strip_prefix("ECDH-ES+A256KW-P") {
+                TeePubKey::EC {
+                    crv: format!("P-{curve}"),
+                    alg: ECDH_ES_A256KW.into(),
+                    x: empty.clone(),
+                    y: empty,
+                }
+            } else if name == RSA_OAEP256_ALGORITHM {
+                TeePubKey::RSA {
+                    alg,
+                    k_mod: empty.clone(),
+                    k_exp: empty,
+                }
+            } else {
+                TeePubKey::AKP {
+                    alg,
+                    public_key: empty,
+                }
+            };
+            let error = jwe(key, vec![]).unwrap_err().to_string();
+            assert!(!error.contains("not supported"), "{name}: {error}");
+        }
+    }
 
     #[test]
     fn jwe_rsa_oaep_compatibility() {
